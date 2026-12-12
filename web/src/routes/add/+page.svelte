@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { extractNovel } from '$api/translation';
 	import { sources } from '$stores/sources.svelte';
@@ -10,6 +11,29 @@
 	let sourceId = $state('');
 	let submitting = $state(false);
 	let error = $state('');
+
+	const linkHost = $derived.by(() => {
+		try {
+			return new URL(url.trim()).hostname;
+		} catch {
+			return '';
+		}
+	});
+	const detectedId = $derived(sources.forUrl(url.trim())?.id ?? '');
+
+	// Pick the source from the link. This runs only when the link moves to
+	// another site, so a source chosen by hand stays while the site is the same.
+	// A link to a site no source matches clears an earlier automatic pick, but
+	// not one made by hand.
+	let autoPicked = '';
+	$effect(() => {
+		const detected = detectedId;
+		untrack(() => {
+			if (detected) sourceId = detected;
+			else if (sourceId === autoPicked) sourceId = '';
+		});
+		autoPicked = detected;
+	});
 
 	const grouped = $derived.by(() => {
 		const groups = new Map<string, typeof sources.all>();
@@ -89,6 +113,11 @@
 					</optgroup>
 				{/each}
 			</select>
+			{#if detectedId && detectedId === sourceId}
+				<p class="hint">Picked from the link.</p>
+			{:else if linkHost && sources.loaded && sources.all.length > 0 && !detectedId}
+				<p class="hint">No source matches {linkHost}. Pick the one it came from.</p>
+			{/if}
 			{#if sources.loaded && sources.all.length === 0}
 				<p class="error">
 					No sources came back from the server. Check that the backend is running on port 8088.

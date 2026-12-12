@@ -49,6 +49,8 @@ export interface SourceSite {
 	url: string;
 	language: Language;
 	icon?: string;
+	/** Other addresses the same site serves its novels from. */
+	mirrors?: string[];
 }
 
 export interface NovelStats {

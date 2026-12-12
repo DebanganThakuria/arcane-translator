@@ -11,6 +11,18 @@ const MARKS: Record<string, string> = {
 	japanese: 'JP'
 };
 
+/**
+ * The site a link points at: its host without a www. or m. prefix, so a
+ * desktop link and a mobile link to the same site compare equal.
+ */
+function siteHost(link: string): string | undefined {
+	try {
+		return new URL(link).hostname.toLowerCase().replace(/^(www|m)\./, '');
+	} catch {
+		return undefined;
+	}
+}
+
 let sites = $state<SourceSite[]>([]);
 let byId = $state<Record<string, Language>>({});
 let loaded = $state(false);
@@ -48,6 +60,24 @@ export const sources = {
 
 	byId(id: string): SourceSite | undefined {
 		return sites.find((site) => site.id === id);
+	},
+
+	/**
+	 * The source a novel link belongs to, matched on the host of the site or
+	 * one of its mirrors. A subdomain counts as its site, so
+	 * ncode.syosetu.com is syosetu.com. Undefined when no source matches, or
+	 * more than one does.
+	 */
+	forUrl(link: string): SourceSite | undefined {
+		const host = siteHost(link);
+		if (!host) return undefined;
+		const matches = sites.filter((site) =>
+			[site.url, ...(site.mirrors ?? [])].some((address) => {
+				const key = siteHost(address);
+				return key !== undefined && (host === key || host.endsWith(`.${key}`));
+			})
+		);
+		return matches.length === 1 ? matches[0] : undefined;
 	},
 
 	/** Source id first, then a substring guess for ids we have not fetched. */

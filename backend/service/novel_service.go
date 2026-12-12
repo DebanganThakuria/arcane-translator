@@ -494,6 +494,7 @@ var allSources = []*models.SourceSite{
 		Name:     "ixdzs",
 		URL:      "https://ixdzs.tw",
 		Language: "chinese",
+		Mirrors:  []string{"https://ixdzs8.com"},
 	},
 	{
 		ID:       "czbooks",

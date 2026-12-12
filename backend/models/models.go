@@ -45,6 +45,10 @@ type SourceSite struct {
 	URL      string `json:"url"`
 	Language string `json:"language"` // "Chinese", "Korean", "Japanese", "Other"
 	Icon     string `json:"icon,omitempty"`
+	// Mirrors are other addresses the same site serves its novels from, such
+	// as https://ixdzs8.com for ixdzs. The add page matches a pasted link
+	// against URL and these to pick the source.
+	Mirrors []string `json:"mirrors,omitempty"`
 }
 
 // ScanNovel scans a novel from a SQL row
