@@ -56,6 +56,8 @@ Notable changes to Arcane Translator. Format follows
   "Translate next" used to open that placeholder, and "Check for updates" took
   it for a real link and never looked again; a stored placeholder is now
   checked again, and cleared if no new chapter is out yet.
+- Covers no longer disappear when a list reloads with the same novels: a cover
+  resets only when its image changes.
 
 ## [1.1.0] - 2026-10-16
 

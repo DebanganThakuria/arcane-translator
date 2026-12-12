@@ -16,9 +16,17 @@
 	const fallback = $derived(fallbackCover(novel));
 	const showImage = $derived(Boolean(novel.cover) && !broken);
 
-	// A new novel in a recycled component must re-arm the image state.
+	// A new image in a recycled component must re-arm the image state. Only a
+	// new image: a reloaded list hands over a fresh novel object with the same
+	// cover, whose already-loaded image fires no second load event, so
+	// re-arming then would hide it for good.
+	let armedFor: string | undefined | null = null;
 	$effect(() => {
-		novel.id;
+		const cover = novel.cover;
+		const first = armedFor === null;
+		if (cover === armedFor) return;
+		armedFor = cover;
+		if (first) return;
 		broken = false;
 		loaded = false;
 	});
