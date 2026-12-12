@@ -1,0 +1,10 @@
+backend/models/models.go
+  0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:07:14.216Z 48-51
+web/src/lib/stores/sources.svelte.ts
+  0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:07:24.849Z 14-24,65-81
+web/src/lib/types.ts
+  0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:07:14.216Z 52-53
+web/src/routes/add/+page.svelte
+  0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:06:20.546Z 2,15-22,24-36,116-120
+---
+{"schema_version": "authorship/3.0.0", "base_commit_sha": "HEAD~1", "prompts": {"0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:07:14.216Z": {"agent_id": {"tool": "claude_code", "model": ""}, "human_author": "debangan.thakuria@razorpay.com", "accepted_lines": 4, "overriden_lines": 0}, "0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:07:24.849Z": {"agent_id": {"tool": "claude_code", "model": ""}, "human_author": "debangan.thakuria@razorpay.com", "accepted_lines": 28, "overriden_lines": 0}, "0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T07:06:20.546Z": {"agent_id": {"tool": "claude_code", "model": ""}, "human_author": "debangan.thakuria@razorpay.com", "accepted_lines": 27, "overriden_lines": 0}}}
