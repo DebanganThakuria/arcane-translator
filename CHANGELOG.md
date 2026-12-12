@@ -20,6 +20,7 @@ Notable changes to Arcane Translator. Format follows
   out books and chapters differently and is not behind Cloudflare.
 - xszj (xszj.org, 小说之家) as a Chinese source. It splits long chapters across
   pages; the app fetches every page and translates them as one chapter.
+- changjin (www.changjin.org, 长锦小说网) as a Chinese source.
 
 ### Changed
 
