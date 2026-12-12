@@ -22,6 +22,45 @@ type Novel struct {
 	LastReadTimestamp     int64    `json:"last_read_timestamp,omitempty"`
 	LastUpdated           int64    `json:"last_updated"`
 	DateAdded             int64    `json:"date_added"`
+
+	// The fields below are not columns of the novels table: the novel
+	// queries join them in from novel_lists and novel_checks.
+
+	// List is the reading list the novel is on.
+	List ReadingList `json:"list,omitempty"`
+	// ListPicked says the reader chose List rather than the app.
+	ListPicked bool `json:"list_picked,omitempty"`
+	// NewChapterAt is when a check found a chapter not yet translated.
+	NewChapterAt int64 `json:"new_chapter_at,omitempty"`
+	// LastCheckedAt is when the app last looked for a newer chapter.
+	LastCheckedAt int64 `json:"last_checked_at,omitempty"`
+}
+
+// ReadingList names one of the lists a novel can be on.
+type ReadingList string
+
+const (
+	ListCaughtUp   ReadingList = "caught_up"
+	ListReading    ReadingList = "reading"
+	ListPlanToRead ReadingList = "plan_to_read"
+	ListOnHold     ReadingList = "on_hold"
+	ListDropped    ReadingList = "dropped"
+	ListCompleted  ReadingList = "completed"
+)
+
+// ReadingLists holds every list, in the order the Library shows them.
+var ReadingLists = []ReadingList{
+	ListCaughtUp, ListReading, ListPlanToRead, ListOnHold, ListDropped, ListCompleted,
+}
+
+// ParseReadingList returns the list named s, and whether s names one.
+func ParseReadingList(s string) (ReadingList, bool) {
+	for _, list := range ReadingLists {
+		if string(list) == s {
+			return list, true
+		}
+	}
+	return "", false
 }
 
 // Chapter represents a chapter in the database
@@ -51,22 +90,18 @@ type SourceSite struct {
 	Mirrors []string `json:"mirrors,omitempty"`
 }
 
-// ShelfNovel is a started novel with where its reading stands: its last
-// translated chapter, and when the app last looked for the chapter after it.
+// ShelfNovel is a novel with where its reading stands, which is what decides
+// the list it belongs on.
 type ShelfNovel struct {
 	Novel
-	LastChapterNumber int    `json:"last_chapter_number"`
-	LastChapterURL    string `json:"last_chapter_url"`
+	// LastChapterNumber is the last translated chapter's number, or 0 if no
+	// chapter is translated yet.
+	LastChapterNumber int
+	LastChapterURL    string
 	// NextChapterURL is the last chapter's next link as stored. It may be a
 	// placeholder such as a link back to the book page, which only the
 	// novel's source can tell apart from a chapter.
-	NextChapterURL string `json:"-"`
-	// LastCheckedAt is when the app last read the last chapter's page for a
-	// newer chapter, or 0 if it never has.
-	LastCheckedAt int64 `json:"last_checked_at,omitempty"`
-	// NewChapterAt is when a check found a newer chapter. It goes back to 0
-	// once that chapter is translated.
-	NewChapterAt int64 `json:"new_chapter_at,omitempty"`
+	NextChapterURL string
 }
 
 // rowScanner is the Scan method *sql.Row and *sql.Rows share.
@@ -74,8 +109,9 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-// scanNovel reads the novels table's columns, in table order, followed by
-// the columns in extra.
+// scanNovel reads the novels table's columns, in table order, then the list
+// and check columns every novel query joins in (see the repo's novelSelect),
+// then the columns in extra.
 func scanNovel(row rowScanner, extra ...any) (*Novel, error) {
 	var novel Novel
 	var genresJSON string
@@ -96,6 +132,10 @@ func scanNovel(row rowScanner, extra ...any) (*Novel, error) {
 		&novel.LastReadTimestamp,
 		&novel.LastUpdated,
 		&novel.DateAdded,
+		&novel.List,
+		&novel.ListPicked,
+		&novel.NewChapterAt,
+		&novel.LastCheckedAt,
 	}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return nil, err
@@ -131,8 +171,8 @@ func ScanNovels(rows *sql.Rows) ([]*Novel, error) {
 	return novels, rows.Err()
 }
 
-// ScanShelfNovels scans rows of the novels table's columns followed by the
-// last chapter's number, URL and next link, and the check times.
+// ScanShelfNovels scans rows of a novel query followed by the last chapter's
+// number, URL and next link.
 func ScanShelfNovels(rows *sql.Rows) ([]*ShelfNovel, error) {
 	var novels []*ShelfNovel
 
@@ -142,8 +182,6 @@ func ScanShelfNovels(rows *sql.Rows) ([]*ShelfNovel, error) {
 			&shelf.LastChapterNumber,
 			&shelf.LastChapterURL,
 			&shelf.NextChapterURL,
-			&shelf.LastCheckedAt,
-			&shelf.NewChapterAt,
 		)
 		if err != nil {
 			return nil, err

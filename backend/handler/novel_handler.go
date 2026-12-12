@@ -2,6 +2,7 @@ package handler
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -42,7 +43,7 @@ func paginationParams(query url.Values, defaultLimit, maxLimit int) (page, limit
 // Two shapes are supported:
 //
 //	?filter=recently_read&value=5              legacy single-filter shortcuts
-//	?q=&language=&genre=&status=&sort=&dir=    composable filters
+//	?q=&language=&genre=&status=&list=&sort=&dir=    composable filters
 //
 // Both accept page and limit. Filtering, sorting and paging all happen in the
 // database, so total_count reflects the filters rather than the whole table.
@@ -54,7 +55,17 @@ func getNovelsUsingFilter(w http.ResponseWriter, r *http.Request) {
 	var (
 		response *models.NovelListResponse
 		err      error
+		list     models.ReadingList
 	)
+
+	if raw := strings.TrimSpace(query.Get("list")); raw != "" {
+		parsed, ok := models.ParseReadingList(raw)
+		if !ok {
+			http.Error(w, "Unknown list: "+raw, http.StatusBadRequest)
+			return
+		}
+		list = parsed
+	}
 
 	if filter := query.Get("filter"); filter != "" {
 		response, err = service.GetNovelService().GetNovelsByFilter(
@@ -65,6 +76,7 @@ func getNovelsUsingFilter(w http.ResponseWriter, r *http.Request) {
 			Search:    strings.TrimSpace(query.Get("q")),
 			Genre:     strings.TrimSpace(query.Get("genre")),
 			Status:    strings.TrimSpace(query.Get("status")),
+			List:      list,
 			Sort:      models.ParseNovelSort(query.Get("sort")),
 			Ascending: strings.EqualFold(query.Get("dir"), "asc"),
 			Offset:    offset,
@@ -122,15 +134,41 @@ func deleteNovel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// getCaughtUpNovels handles GET /shelves/caught_up
-func getCaughtUpNovels(w http.ResponseWriter, r *http.Request) {
-	novels, err := service.GetNovelService().GetCaughtUpNovels()
+// getListCounts handles GET /lists: how many novels each reading list holds,
+// and the whole library under "all".
+func getListCounts(w http.ResponseWriter, r *http.Request) {
+	counts, err := service.GetNovelService().ListCounts()
 	if err != nil {
-		respondError(w, "Failed to load caught-up novels", err)
+		respondError(w, "Failed to count reading lists", err)
 		return
 	}
 
-	writeJSON(w, novels, http.StatusOK)
+	writeJSON(w, counts, http.StatusOK)
+}
+
+// setNovelList handles PUT /novels/{id}/list. A body of {"list": "dropped"}
+// picks that list; {"list": ""} hands the novel back to automatic placement.
+// It replies with the novel as it now stands.
+func setNovelList(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		List string `json:"list"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "Invalid request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	novel, err := service.GetNovelService().SetNovelList(r.PathValue("id"), body.List)
+	if errors.Is(err, service.ErrUnknownList) {
+		http.Error(w, "Unknown list: "+body.List, http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		respondError(w, "Failed to set the novel's list", err)
+		return
+	}
+
+	writeJSON(w, novel, http.StatusOK)
 }
 
 // getNovelChapters handles GET /novels/{id}/chapters.

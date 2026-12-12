@@ -45,15 +45,41 @@ type Repo interface {
 	UpdateChapter(chapter *models.Chapter) error
 	DeleteChapter(novelID string, chapterID string) error
 
-	// Shelf methods
-	GetStartedNovels() ([]*models.ShelfNovel, error)
+	// Check methods
 	RecordNovelCheck(novelID string, checkedAt int64, newChapter bool) error
 	ClearNewChapter(novelID string) error
+
+	// Reading list methods
+	GetShelfNovels() ([]*models.ShelfNovel, error)
+	GetShelfNovel(id string) (*models.ShelfNovel, error)
+	SaveAutoList(novelID string, list models.ReadingList, at int64) error
+	PickList(novelID string, list models.ReadingList, at int64) error
+	ClearListPick(novelID string) error
+	CountNovelsByList() (map[models.ReadingList]int, error)
 }
 
 type repo struct {
 	db DB
 }
+
+// novelSelect reads every novels column, then the reading list and check
+// columns models.ScanNovel expects after them. Callers add WHERE, ORDER BY
+// and LIMIT; the joined tables' column names do not clash with the novels
+// table's, so those clauses need no table prefix.
+const novelSelect = `
+	SELECT n.*,
+		COALESCE(l.list, ''),
+		COALESCE(l.picked, 0),
+		COALESCE(k.new_chapter_at, 0),
+		COALESCE(k.last_checked_at, 0)
+	FROM novels n
+	LEFT JOIN novel_lists l ON l.novel_id = n.id
+	LEFT JOIN novel_checks k ON k.novel_id = n.id`
+
+// novelFrom is novelSelect's FROM clause, for counting what it would list.
+const novelFrom = `
+	FROM novels n
+	LEFT JOIN novel_lists l ON l.novel_id = n.id`
 
 func init() {
 	// Set up the database file path
@@ -144,13 +170,18 @@ func (r *repo) QueryNovels(query models.NovelQuery) ([]*models.Novel, int, error
 		args = append(args, term, term, term, term)
 	}
 
+	if query.List != "" {
+		conditions = append(conditions, "l.list = ?")
+		args = append(args, query.List)
+	}
+
 	where := ""
 	if len(conditions) > 0 {
 		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	var count int
-	if err := r.db.QueryRow("SELECT COUNT(*) FROM novels"+where, args...).Scan(&count); err != nil {
+	if err := r.db.QueryRow("SELECT COUNT(*)"+novelFrom+where, args...).Scan(&count); err != nil {
 		return nil, 0, err
 	}
 
@@ -160,8 +191,8 @@ func (r *repo) QueryNovels(query models.NovelQuery) ([]*models.Novel, int, error
 	}
 
 	listSQL := fmt.Sprintf(
-		"SELECT * FROM novels%s ORDER BY %s %s LIMIT ? OFFSET ?",
-		where, query.Sort.Expression(), direction,
+		"%s%s ORDER BY %s %s LIMIT ? OFFSET ?",
+		novelSelect, where, query.Sort.Expression(), direction,
 	)
 
 	rows, err := r.db.Query(listSQL, append(append([]any{}, args...), query.Limit, query.Offset)...)
@@ -179,23 +210,12 @@ func (r *repo) QueryNovels(query models.NovelQuery) ([]*models.Novel, int, error
 }
 
 func (r *repo) GetNovelByID(id string) (*models.Novel, error) {
-	query := `
-		SELECT *
-		FROM novels
-		WHERE id = ?
-	`
-
-	row := r.db.QueryRow(query, id)
+	row := r.db.QueryRow(novelSelect+" WHERE id = ?", id)
 	return models.ScanNovel(row)
 }
 
 func (r *repo) GetNovelsByRecentlyUpdated(count int) ([]*models.Novel, error) {
-	query := `
-		SELECT *
-		FROM novels
-		ORDER BY last_updated DESC
-		LIMIT ?
-	`
+	query := novelSelect + " ORDER BY last_updated DESC LIMIT ?"
 
 	rows, err := r.db.Query(query, count)
 	if err != nil {
@@ -207,12 +227,7 @@ func (r *repo) GetNovelsByRecentlyUpdated(count int) ([]*models.Novel, error) {
 }
 
 func (r *repo) GetNovelsByRecentlyRead(count int) ([]*models.Novel, error) {
-	query := `
-		SELECT *
-		FROM novels
-		ORDER BY last_read_timestamp DESC
-		LIMIT ?
-	`
+	query := novelSelect + " ORDER BY last_read_timestamp DESC LIMIT ?"
 
 	rows, err := r.db.Query(query, count)
 	if err != nil {
@@ -224,9 +239,7 @@ func (r *repo) GetNovelsByRecentlyRead(count int) ([]*models.Novel, error) {
 }
 
 func (r *repo) SearchNovel(query string) ([]*models.Novel, error) {
-	sqlQuery := `
-		SELECT *
-		FROM novels
+	sqlQuery := novelSelect + `
 		WHERE title LIKE ? COLLATE NOCASE
 		ORDER BY last_read_timestamp DESC
 		LIMIT 20
@@ -336,6 +349,9 @@ func (r *repo) DeleteNovel(id string) error {
 	}
 
 	if _, err = r.db.Exec("DELETE FROM novel_checks WHERE novel_id = ?", id); err != nil {
+		return err
+	}
+	if _, err = r.db.Exec("DELETE FROM novel_lists WHERE novel_id = ?", id); err != nil {
 		return err
 	}
 
@@ -594,31 +610,118 @@ func (r *repo) DeleteChapter(novelID string, chapterID string) error {
 	return nil
 }
 
-// Shelf operations
+// Reading list operations
 
-// GetStartedNovels returns every novel with at least one translated chapter,
-// with its last chapter and its check times.
-func (r *repo) GetStartedNovels() ([]*models.ShelfNovel, error) {
-	query := `
-		SELECT n.*,
-			c.number,
-			COALESCE(c.url, ''),
-			COALESCE(c.next_chapter_url, ''),
-			COALESCE(k.last_checked_at, 0),
-			COALESCE(k.new_chapter_at, 0)
-		FROM novels n
-		JOIN chapters c ON c.novel_id = n.id
-			AND c.number = (SELECT MAX(number) FROM chapters WHERE novel_id = n.id)
-		LEFT JOIN novel_checks k ON k.novel_id = n.id
-	`
+// shelfSelect is novelSelect plus each novel's last translated chapter, as
+// models.ScanShelfNovels reads it; a novel with no chapter gets number 0. The
+// chapters table shares column names with novels, so clauses added to it name
+// the table (n.id).
+const shelfSelect = `
+	SELECT n.*,
+		COALESCE(l.list, ''),
+		COALESCE(l.picked, 0),
+		COALESCE(k.new_chapter_at, 0),
+		COALESCE(k.last_checked_at, 0),
+		COALESCE(c.number, 0),
+		COALESCE(c.url, ''),
+		COALESCE(c.next_chapter_url, '')
+	FROM novels n
+	LEFT JOIN novel_lists l ON l.novel_id = n.id
+	LEFT JOIN novel_checks k ON k.novel_id = n.id
+	LEFT JOIN chapters c ON c.novel_id = n.id
+		AND c.number = (SELECT MAX(number) FROM chapters WHERE novel_id = n.id)`
 
-	rows, err := r.db.Query(query)
+// GetShelfNovels returns every novel with where its reading stands.
+func (r *repo) GetShelfNovels() ([]*models.ShelfNovel, error) {
+	rows, err := r.db.Query(shelfSelect)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
 	return models.ScanShelfNovels(rows)
+}
+
+// GetShelfNovel returns one novel with where its reading stands.
+func (r *repo) GetShelfNovel(id string) (*models.ShelfNovel, error) {
+	rows, err := r.db.Query(shelfSelect+" WHERE n.id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	novels, err := models.ScanShelfNovels(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(novels) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return novels[0], nil
+}
+
+// SaveAutoList puts novelID on the list the app placed it on. A list the
+// reader picked stays as it is.
+func (r *repo) SaveAutoList(novelID string, list models.ReadingList, at int64) error {
+	query := `
+		INSERT INTO novel_lists (novel_id, list, picked, updated_at)
+		VALUES (?, ?, 0, ?)
+		ON CONFLICT(novel_id) DO UPDATE SET
+			list = excluded.list,
+			updated_at = excluded.updated_at
+		WHERE novel_lists.picked = 0 AND novel_lists.list <> excluded.list
+	`
+
+	_, err := r.db.Exec(query, novelID, list, at)
+	return err
+}
+
+// PickList puts novelID on the list the reader chose, which automatic
+// placement leaves alone until ClearListPick.
+func (r *repo) PickList(novelID string, list models.ReadingList, at int64) error {
+	query := `
+		INSERT INTO novel_lists (novel_id, list, picked, updated_at)
+		VALUES (?, ?, 1, ?)
+		ON CONFLICT(novel_id) DO UPDATE SET
+			list = excluded.list,
+			picked = 1,
+			updated_at = excluded.updated_at
+	`
+
+	_, err := r.db.Exec(query, novelID, list, at)
+	return err
+}
+
+// ClearListPick hands novelID's list back to automatic placement.
+func (r *repo) ClearListPick(novelID string) error {
+	_, err := r.db.Exec("UPDATE novel_lists SET picked = 0 WHERE novel_id = ?", novelID)
+	return err
+}
+
+// CountNovelsByList counts the novels on each list. A list with no novels is
+// absent from the map.
+func (r *repo) CountNovelsByList() (map[models.ReadingList]int, error) {
+	rows, err := r.db.Query(`
+		SELECT l.list, COUNT(*)
+		FROM novel_lists l
+		JOIN novels n ON n.id = l.novel_id
+		GROUP BY l.list
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	counts := map[models.ReadingList]int{}
+	for rows.Next() {
+		var list models.ReadingList
+		var count int
+		if err := rows.Scan(&list, &count); err != nil {
+			return nil, err
+		}
+		counts[list] = count
+	}
+	return counts, rows.Err()
 }
 
 // RecordNovelCheck notes that the app read novelID's last chapter page for a

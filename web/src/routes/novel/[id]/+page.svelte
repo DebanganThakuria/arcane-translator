@@ -1,7 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { getChapterByNumber, getChapterPage, getNovel, deleteNovel } from '$api/novels';
+	import {
+		getChapterByNumber,
+		getChapterPage,
+		getNovel,
+		deleteNovel,
+		setNovelList
+	} from '$api/novels';
 	import { refreshNextChapter, refreshNovel } from '$api/translation';
 	import Cover from '$components/Cover.svelte';
 	import ChapterList from '$components/ChapterList.svelte';
@@ -14,7 +20,7 @@
 	import { ManualExtractCancelled } from '$stores/manualExtract.svelte';
 	import { fromUnix } from '$utils/time';
 	import { ArrowClockwise, ArrowLeft, ArrowSquareOut, BookOpen, Trash } from 'phosphor-svelte';
-	import type { ChapterPage, Novel } from '$lib/types';
+	import { READING_LISTS, type ChapterPage, type Novel, type ReadingList } from '$lib/types';
 
 	const novelId = $derived(page.params.id ?? '');
 
@@ -110,6 +116,33 @@
 		}
 	}
 
+	let savingList = $state(false);
+
+	function listLabel(list: ReadingList | undefined): string | undefined {
+		return READING_LISTS.find((entry) => entry.id === list)?.label;
+	}
+
+	/**
+	 * Moves the novel to the list chosen in select, or back to automatic
+	 * placement for "". On failure the select goes back to what is saved.
+	 */
+	async function changeList(select: HTMLSelectElement) {
+		if (!novel) return;
+		const choice = select.value as ReadingList | '';
+		savingList = true;
+		try {
+			novel = await setNovelList(novel.id, choice);
+			const now = listLabel(novel.list);
+			if (choice) toast.success(`Moved to ${now}`);
+			else toast.success('Placed automatically', now ? `It is on ${now}.` : undefined);
+		} catch (cause) {
+			select.value = novel.list_picked ? (novel.list ?? '') : '';
+			toast.fromError('Could not change the list', cause);
+		} finally {
+			savingList = false;
+		}
+	}
+
 	async function remove() {
 		deleting = true;
 		try {
@@ -177,6 +210,27 @@
 				{/if}
 
 				<dl class="facts">
+					<dt><label for="novel-list">List</label></dt>
+					<dd>
+						<!-- Automatic names the list the app chose, when it chose one. -->
+						<select
+							id="novel-list"
+							class="select list-select"
+							value={novel.list_picked ? (novel.list ?? '') : ''}
+							disabled={savingList}
+							onchange={(event) => changeList(event.currentTarget)}
+						>
+							<option value="">
+								Automatic{!novel.list_picked && listLabel(novel.list)
+									? ` (${listLabel(novel.list)})`
+									: ''}
+							</option>
+							{#each READING_LISTS as entry (entry.id)}
+								<option value={entry.id}>{entry.label}</option>
+							{/each}
+						</select>
+					</dd>
+
 					<dt>Status</dt>
 					<dd>{novel.status ?? 'Unknown'}</dd>
 
@@ -338,6 +392,15 @@
 	.facts dd {
 		color: var(--ink);
 		text-align: right;
+	}
+
+	/* Fits the facts' row height and type rather than a form's. */
+	.list-select {
+		width: auto;
+		max-width: 100%;
+		height: auto;
+		padding: 0.15rem 0.4rem;
+		font-size: inherit;
 	}
 
 	.of {

@@ -123,6 +123,17 @@ func initSchema(db *sql.DB) error {
 			FOREIGN KEY (novel_id) REFERENCES novels(id)
 		)`,
 
+		// The reading list each novel is on. picked is 1 when the reader chose
+		// the list, which automatic placement then leaves alone.
+		`CREATE TABLE IF NOT EXISTS novel_lists (
+			novel_id TEXT PRIMARY KEY,
+			list TEXT NOT NULL,
+			picked INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL DEFAULT 0,
+			FOREIGN KEY (novel_id) REFERENCES novels(id)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_lists_list ON novel_lists(list)`,
+
 		// Chapter lookups are always scoped to a novel.
 		`CREATE INDEX IF NOT EXISTS idx_chapters_novel_id ON chapters(novel_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chapters_novel_number ON chapters(novel_id, number)`,

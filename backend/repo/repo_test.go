@@ -1,7 +1,9 @@
 package repo
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -308,17 +310,14 @@ func TestNovelChecks(t *testing.T) {
 		}
 	}
 
-	// started returns the only started novel, as the shelf sees it.
+	// started returns the started novel as the lists see it.
 	started := func() *models.ShelfNovel {
 		t.Helper()
-		novels, err := r.GetStartedNovels()
+		got, err := r.GetShelfNovel("started")
 		if err != nil {
-			t.Fatalf("GetStartedNovels: %v", err)
+			t.Fatalf("GetShelfNovel: %v", err)
 		}
-		if len(novels) != 1 || novels[0].ID != "started" {
-			t.Fatalf("GetStartedNovels returned %d novels, want only the started one", len(novels))
-		}
-		return novels[0]
+		return got
 	}
 
 	got := started()
@@ -328,6 +327,19 @@ func TestNovelChecks(t *testing.T) {
 	}
 	if got.LastCheckedAt != 0 || got.NewChapterAt != 0 {
 		t.Errorf("an unchecked novel has check times %d, %d", got.LastCheckedAt, got.NewChapterAt)
+	}
+
+	all, err := r.GetShelfNovels()
+	if err != nil {
+		t.Fatalf("GetShelfNovels: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("GetShelfNovels returned %d novels, want both", len(all))
+	}
+	for _, novel := range all {
+		if novel.ID == "unstarted" && novel.LastChapterNumber != 0 {
+			t.Errorf("unstarted novel has last chapter %d, want 0", novel.LastChapterNumber)
+		}
 	}
 
 	steps := []struct {
@@ -360,5 +372,79 @@ func TestNovelChecks(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("%d check rows left behind after deleting the novel", left)
+	}
+}
+
+func TestNovelLists(t *testing.T) {
+	r := newTestRepo(t)
+	for _, id := range []string{"a", "b", "c"} {
+		seedNovel(t, r, &models.Novel{
+			ID: id, Title: "Novel " + id, Source: "twkan", URL: "u-" + id, Summary: "s", LastUpdated: 1, DateAdded: 1,
+		})
+	}
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	listOf := func(id string) (models.ReadingList, bool) {
+		t.Helper()
+		novel, err := r.GetNovelByID(id)
+		if err != nil {
+			t.Fatalf("GetNovelByID(%s): %v", id, err)
+		}
+		return novel.List, novel.ListPicked
+	}
+
+	must(r.SaveAutoList("a", models.ListReading, 1))
+	must(r.SaveAutoList("b", models.ListCaughtUp, 1))
+	must(r.PickList("c", models.ListDropped, 1))
+
+	// Automatic placement, at a restart say, leaves a pick alone.
+	must(r.SaveAutoList("c", models.ListReading, 2))
+	if list, picked := listOf("c"); list != models.ListDropped || !picked {
+		t.Errorf("after automatic placement of a picked novel: %q picked %v, want dropped picked", list, picked)
+	}
+
+	must(r.ClearListPick("c"))
+	must(r.SaveAutoList("c", models.ListReading, 3))
+	if list, picked := listOf("c"); list != models.ListReading || picked {
+		t.Errorf("after clearing the pick: %q picked %v, want reading not picked", list, picked)
+	}
+
+	ids := func(query models.NovelQuery) ([]string, int) {
+		t.Helper()
+		query.Limit = 10
+		novels, count, err := r.QueryNovels(query)
+		if err != nil {
+			t.Fatalf("QueryNovels: %v", err)
+		}
+		var got []string
+		for _, novel := range novels {
+			got = append(got, novel.ID)
+		}
+		slices.Sort(got)
+		return got, count
+	}
+	if got, count := ids(models.NovelQuery{List: models.ListReading}); !slices.Equal(got, []string{"a", "c"}) || count != 2 {
+		t.Errorf("reading list = %v (count %d), want [a c] (2)", got, count)
+	}
+	if got, count := ids(models.NovelQuery{List: models.ListReading, Search: "Novel a"}); !slices.Equal(got, []string{"a"}) || count != 1 {
+		t.Errorf("reading list searched = %v (count %d), want [a] (1)", got, count)
+	}
+
+	counts, err := r.CountNovelsByList()
+	must(err)
+	if want := map[models.ReadingList]int{models.ListReading: 2, models.ListCaughtUp: 1}; !maps.Equal(counts, want) {
+		t.Errorf("CountNovelsByList = %v, want %v", counts, want)
+	}
+
+	must(r.DeleteNovel("a"))
+	var left int
+	must(r.(*repo).db.QueryRow("SELECT COUNT(*) FROM novel_lists WHERE novel_id = 'a'").Scan(&left))
+	if left != 0 {
+		t.Errorf("deleting a novel left %d list rows", left)
 	}
 }

@@ -168,7 +168,26 @@ func (s *translationService) ExtractNovelDetails(ctx context.Context, request *m
 		DateAdded:         time.Now().Unix(),
 	}
 
-	return s.repo.CreateNovel(newNovel)
+	created, err := s.repo.CreateNovel(newNovel)
+	if err != nil {
+		return nil, err
+	}
+
+	updateList(s.repo, created.ID)
+	return created, nil
+}
+
+// chapterTranslated brings a novel's lists up to date after a new chapter of
+// it is translated: a chapter a check found waiting is now read, and a list
+// the reader picked gives way to automatic placement again.
+func (s *translationService) chapterTranslated(novelID string) {
+	if err := s.repo.ClearNewChapter(novelID); err != nil {
+		log.Printf("Failed to clear the new chapter of novel %s: %v", novelID, err)
+	}
+	if err := s.repo.ClearListPick(novelID); err != nil {
+		log.Printf("Failed to clear the list pick of novel %s: %v", novelID, err)
+	}
+	updateList(s.repo, novelID)
 }
 
 func (s *translationService) TranslateFirstChapter(ctx context.Context, request *models.ChapterTranslationRequest) (*models.Chapter, error) {
@@ -254,7 +273,13 @@ func (s *translationService) TranslateFirstChapter(ctx context.Context, request 
 		NextChapterURL: nextChapterURL,
 	}
 
-	return s.repo.CreateChapter(chapter)
+	created, err := s.repo.CreateChapter(chapter)
+	if err != nil {
+		return nil, err
+	}
+
+	s.chapterTranslated(novel.ID)
+	return created, nil
 }
 
 func (s *translationService) TranslateChapter(ctx context.Context, request *models.ChapterTranslationRequest) (*models.Chapter, error) {
@@ -348,10 +373,7 @@ func (s *translationService) TranslateChapter(ctx context.Context, request *mode
 		return nil, err
 	}
 
-	// A chapter a check found waiting is now translated.
-	if err = s.repo.ClearNewChapter(novel.ID); err != nil {
-		log.Printf("Failed to clear the new chapter of novel %s: %v", novel.ID, err)
-	}
+	s.chapterTranslated(novel.ID)
 	return created, nil
 }
 
@@ -412,6 +434,8 @@ func (s *translationService) RefreshNovel(ctx context.Context, request *models.N
 		return nil, err
 	}
 
+	// The site may now call the novel completed.
+	updateList(s.repo, novel.ID)
 	return s.repo.GetNovelByID(request.NovelID)
 }
 
@@ -471,10 +495,11 @@ func (s *translationService) RefreshNextChapterURL(request *models.NextChapterRe
 	}
 
 	// The last chapter had no next chapter coming in, so a chapter link now is
-	// a new chapter. The shelf shows it until that chapter is translated.
+	// a new chapter. Caught up shows it until that chapter is translated.
 	found := nextChapterURL != "" && source.GetChapterId(nextChapterURL) != ""
 	if err = s.repo.RecordNovelCheck(novel.ID, time.Now().Unix(), found); err != nil {
 		log.Printf("Failed to record the check of novel %s: %v", novel.ID, err)
 	}
+	updateList(s.repo, novel.ID)
 	return lastChapter, nil
 }

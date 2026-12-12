@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { getNovels } from '$api/novels';
+	import { getListCounts, getNovels } from '$api/novels';
 	import NovelGrid from '$components/NovelGrid.svelte';
-	import CaughtUpShelf from '$components/CaughtUpShelf.svelte';
 	import GridSkeleton from '$components/GridSkeleton.svelte';
 	import EmptyState from '$components/EmptyState.svelte';
 	import Pagination from '$components/Pagination.svelte';
 	import { createPagination } from '$utils/pagination.svelte';
-	import type { NovelQuery } from '$lib/types';
+	import { READING_LISTS, type NovelQuery, type ReadingList } from '$lib/types';
 	import { ArrowClockwise, ArrowsDownUp, MagnifyingGlass, Plus } from 'phosphor-svelte';
 
 	type SortKey = 'last_updated' | 'date_added' | 'title' | 'chapters' | 'last_read';
@@ -36,11 +35,35 @@
 	const sortBy = $derived(param<SortKey>('sort', 'last_read'));
 	const descending = $derived(param('dir', 'desc') === 'desc');
 
+	const TABS: { id: ReadingList | 'all'; label: string }[] = [
+		{ id: 'all', label: 'All' },
+		...READING_LISTS
+	];
+
+	// A list name the server would refuse falls back to All.
+	const list = $derived.by<ReadingList | 'all'>(() => {
+		const value = page.url.searchParams.get('list');
+		return READING_LISTS.find((entry) => entry.id === value)?.id ?? 'all';
+	});
+	const listLabel = $derived(READING_LISTS.find((entry) => entry.id === list)?.label ?? 'All');
+
+	let counts = $state<Partial<Record<ReadingList | 'all', number>>>({});
+
+	function loadCounts() {
+		getListCounts()
+			.then((fetched) => (counts = fetched))
+			// The tabs work without counts; the grid below reports a dead server.
+			.catch(() => (counts = {}));
+	}
+
+	$effect(loadCounts);
+
 	// The server does the filtering, so the query is part of the fetch.
 	const query = $derived<NovelQuery>({
 		q: search.trim() || undefined,
 		status: status === 'all' ? undefined : status,
 		language: language === 'all' ? undefined : language,
+		list: list === 'all' ? undefined : list,
 		sort: sortBy,
 		dir: descending ? 'desc' : 'asc'
 	});
@@ -109,17 +132,31 @@
 		<button
 			class="btn"
 			disabled={pagination.loading || pagination.refreshing}
-			onclick={() => pagination.refresh()}
+			onclick={() => {
+				pagination.refresh();
+				loadCounts();
+			}}
 		>
 			<ArrowClockwise size={14} weight="bold" class={pagination.refreshing ? 'spin' : ''} />
 			{pagination.refreshing ? 'Refreshing…' : 'Refresh'}
 		</button>
 	</header>
 
-	<!-- A filtered view is about what was searched for, so the shelf steps aside. -->
-	{#if activeFilters === 0}
-		<CaughtUpShelf />
-	{/if}
+	<nav class="tabs" aria-label="Reading lists">
+		{#each TABS as tab (tab.id)}
+			<button
+				class="tab"
+				class:active={list === tab.id}
+				aria-pressed={list === tab.id}
+				onclick={() => setParam('list', tab.id, 'all')}
+			>
+				{tab.label}
+				{#if counts[tab.id] !== undefined}
+					<span class="numeral tally">{counts[tab.id]}</span>
+				{/if}
+			</button>
+		{/each}
+	</nav>
 
 	<div class="toolbar">
 		<div class="search">
@@ -205,6 +242,13 @@
 					<button class="btn btn--primary" onclick={clearFilters}>Clear filters</button>
 				{/snippet}
 			</EmptyState>
+		{:else if list !== 'all'}
+			<EmptyState
+				title="Nothing in {listLabel}"
+				body={list === 'on_hold' || list === 'dropped'
+					? 'Put a novel here with the List picker on its page.'
+					: 'Novels land here on their own as you read.'}
+			/>
 		{:else}
 			<EmptyState
 				title="Your library is empty"
@@ -244,6 +288,52 @@
 
 	h1 {
 		font-size: var(--step-3);
+	}
+
+	/* One row that scrolls sideways on a narrow screen rather than wrapping. */
+	.tabs {
+		display: flex;
+		gap: var(--sp-1);
+		overflow-x: auto;
+		scrollbar-width: none;
+		border-bottom: 1px solid var(--line);
+	}
+
+	.tab {
+		display: inline-flex;
+		align-items: baseline;
+		gap: var(--sp-2);
+		flex: none;
+		padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) - 2px);
+		border: 0;
+		border-bottom: 2px solid transparent;
+		background: none;
+		font: inherit;
+		font-size: var(--step--1);
+		color: var(--ink-2);
+		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			color var(--dur-1) var(--ease),
+			border-color var(--dur-1) var(--ease);
+	}
+
+	.tab:hover {
+		color: var(--ink);
+	}
+
+	.tab.active {
+		color: var(--accent);
+		border-bottom-color: var(--accent);
+	}
+
+	.tally {
+		font-size: 0.75em;
+		color: var(--ink-3);
+	}
+
+	.tab.active .tally {
+		color: inherit;
 	}
 
 	.toolbar {

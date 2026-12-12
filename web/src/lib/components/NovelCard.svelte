@@ -26,6 +26,9 @@
 	<div class="art">
 		<Cover {novel} {eager} />
 		<span class="mark" title="{sources.language(novel.source)} source">{sources.mark(novel.source)}</span>
+		{#if novel.new_chapter_at}
+			<span class="badge">New chapter</span>
+		{/if}
 		{#if percent > 0}
 			<div class="track" aria-hidden="true">
 				<div class="fill" style:width="{percent}%"></div>
@@ -37,7 +40,11 @@
 
 	<p class="meta">
 		<span class="numeral">{novel.chapters_count}</span> ch
-		{#if percent > 0}
+		{#if novel.list === 'caught_up'}
+			<!-- All that is left on a caught-up novel is the next check. -->
+			<span class="sep" aria-hidden="true"></span>
+			{novel.last_checked_at ? `checked ${fromUnix(novel.last_checked_at)}` : 'not checked yet'}
+		{:else if percent > 0}
 			<span class="sep" aria-hidden="true"></span>
 			<span class="read">{percent}% read</span>
 		{:else if novel.last_updated}
@@ -77,6 +84,19 @@
 		border-radius: var(--r-1);
 		background: #0b0d0ec7;
 		backdrop-filter: blur(6px);
+	}
+
+	/* Sits above the progress track, which runs along the cover's foot. */
+	.badge {
+		position: absolute;
+		left: var(--sp-2);
+		bottom: calc(var(--sp-2) + 3px);
+		padding: 0.15rem 0.4rem;
+		font-size: 0.7rem;
+		font-weight: 600;
+		color: var(--accent-ink);
+		background: var(--accent);
+		border-radius: var(--r-1);
 	}
 
 	.track {

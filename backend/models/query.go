@@ -50,6 +50,8 @@ type NovelQuery struct {
 	Genre     string
 	// Status matches the stored value case-insensitively, e.g. "Ongoing".
 	Status string
+	// List restricts to the novels on one reading list.
+	List ReadingList
 
 	Sort      NovelSort
 	Ascending bool

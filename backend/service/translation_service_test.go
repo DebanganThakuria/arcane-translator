@@ -29,8 +29,8 @@ func TestPageHTMLRefusesToScrapeManualSources(t *testing.T) {
 	}
 }
 
-// chapterRepo serves one novel and its last chapter, and records the update
-// and the check.
+// chapterRepo serves one novel and its last chapter, and records the update,
+// the check and the list the novel is placed on.
 type chapterRepo struct {
 	repo.Repo
 	novel   *models.Novel
@@ -38,10 +38,29 @@ type chapterRepo struct {
 	updated *models.Chapter
 	checked bool
 	found   bool
+	list    models.ReadingList
 }
 
 func (r *chapterRepo) RecordNovelCheck(_ string, _ int64, newChapter bool) error {
 	r.checked, r.found = true, newChapter
+	return nil
+}
+
+// GetShelfNovel reports the novel as the service has left it.
+func (r *chapterRepo) GetShelfNovel(string) (*models.ShelfNovel, error) {
+	last := r.last
+	if r.updated != nil {
+		last = r.updated
+	}
+	novel := *r.novel
+	if r.found {
+		novel.NewChapterAt = 1
+	}
+	return &models.ShelfNovel{Novel: novel, LastChapterNumber: last.Number, NextChapterURL: last.NextChapterURL}, nil
+}
+
+func (r *chapterRepo) SaveAutoList(_ string, list models.ReadingList, _ int64) error {
+	r.list = list
 	return nil
 }
 
@@ -132,6 +151,15 @@ func TestRefreshNextChapterURL(t *testing.T) {
 			}
 			if r.checked != tt.wantChecked || r.found != tt.wantFound {
 				t.Errorf("check recorded = %v, new chapter = %v; want %v, %v", r.checked, r.found, tt.wantChecked, tt.wantFound)
+			}
+			// Every check leaves the novel on Caught up: either nothing is out
+			// yet, or a new chapter is waiting with its badge.
+			wantList := models.ReadingList("")
+			if tt.wantChecked {
+				wantList = models.ListCaughtUp
+			}
+			if r.list != wantList {
+				t.Errorf("placed on %q, want %q", r.list, wantList)
 			}
 		})
 	}

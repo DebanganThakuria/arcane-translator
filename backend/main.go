@@ -14,10 +14,11 @@ import (
 	"backend/config"
 	"backend/handler"
 
+	"backend/service"
+
 	_ "backend/provider/llm"
 	_ "backend/provider/webscraper"
 	_ "backend/repo"
-	_ "backend/service"
 )
 
 func main() {
@@ -27,6 +28,16 @@ func main() {
 	// inside a package initialiser where nothing can report it usefully.
 	if err := cfg.Validate(); err != nil {
 		log.Fatalf("Configuration error: %v\n\nSee .env.example for the settings this server expects.", err)
+	}
+
+	// Puts every novel the reader has not picked a list for on the list its
+	// reading calls for: the whole library the first time, and afterwards any
+	// list a missed update left wrong. A failure leaves the lists as they were,
+	// which is no reason not to serve.
+	if err := service.GetNovelService().PlaceAllNovels(); err != nil {
+		log.Printf("Failed to place novels on reading lists: %v", err)
+	} else {
+		log.Printf("Placed novels on reading lists")
 	}
 
 	server := setupServer(cfg)

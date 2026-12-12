@@ -7,7 +7,7 @@ import type {
 	NovelQuery,
 	NovelStats,
 	PaginatedNovels,
-	ShelfNovel,
+	ReadingList,
 	SourceSite
 } from '$lib/types';
 
@@ -55,12 +55,20 @@ export function getRecentlyRead(count = 6): Promise<PaginatedNovels> {
 	return getNovelsByFilter('recently_read', String(count));
 }
 
+/** How many novels each reading list holds, and the whole library under `all`. */
+export function getListCounts(): Promise<Record<ReadingList | 'all', number>> {
+	return request<Record<ReadingList | 'all', number>>('/lists');
+}
+
 /**
- * Novels translated up to the newest chapter on their site: a found new
- * chapter first, then the most recently read.
+ * Puts a novel on a list of the reader's choosing, or with `''` hands it back
+ * to the app's automatic placement. Resolves to the novel as it now stands.
  */
-export function getCaughtUp(): Promise<ShelfNovel[]> {
-	return request<ShelfNovel[]>('/shelves/caught_up');
+export function setNovelList(id: string, list: ReadingList | ''): Promise<Novel> {
+	return request<Novel>(`/novels/${encodeURIComponent(id)}/list`, {
+		method: 'PUT',
+		body: JSON.stringify({ list })
+	});
 }
 
 export function getNovel(id: string): Promise<Novel> {

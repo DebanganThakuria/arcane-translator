@@ -21,17 +21,33 @@ export interface Novel {
 	last_read_timestamp: UnixSeconds;
 	last_updated: UnixSeconds;
 	date_added: UnixSeconds;
+	/** The reading list the novel is on. */
+	list?: ReadingList;
+	/** True when the reader chose the list rather than the app. */
+	list_picked?: boolean;
+	/** When a check found a chapter not yet translated; absent otherwise. */
+	new_chapter_at?: UnixSeconds;
+	/** When the app last looked for a newer chapter; absent if never. */
+	last_checked_at?: UnixSeconds;
 }
 
-/** A started novel with where its reading stands, as the shelves list it. */
-export interface ShelfNovel extends Novel {
-	last_chapter_number: number;
-	last_chapter_url: string;
-	/** When the app last looked for a chapter after the last one; absent if never. */
-	last_checked_at?: UnixSeconds;
-	/** When a check found a new chapter; absent once it is translated. */
-	new_chapter_at?: UnixSeconds;
-}
+export type ReadingList =
+	| 'caught_up'
+	| 'reading'
+	| 'plan_to_read'
+	| 'on_hold'
+	| 'dropped'
+	| 'completed';
+
+/** Every reading list, in the order the Library shows them. */
+export const READING_LISTS: { id: ReadingList; label: string }[] = [
+	{ id: 'caught_up', label: 'Caught up' },
+	{ id: 'reading', label: 'Reading' },
+	{ id: 'plan_to_read', label: 'Plan to read' },
+	{ id: 'on_hold', label: 'On hold' },
+	{ id: 'dropped', label: 'Dropped' },
+	{ id: 'completed', label: 'Completed' }
+];
 
 export interface PaginatedNovels {
 	novels: Novel[];
@@ -79,6 +95,7 @@ export interface NovelQuery {
 	language?: string;
 	genre?: string;
 	status?: string;
+	list?: ReadingList;
 	sort?: NovelSort;
 	dir?: 'asc' | 'desc';
 }

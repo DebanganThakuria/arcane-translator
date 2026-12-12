@@ -1,15 +1,12 @@
 package service
 
 import (
-	"cmp"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"backend/models"
-	"backend/provider/sources"
 	"backend/repo"
 	"backend/utils"
 )
@@ -32,7 +29,9 @@ type NovelService interface {
 	UpdateChapter(chapter *models.Chapter) error
 	DeleteChapter(novelID string, chapterID string) error
 
-	GetCaughtUpNovels() ([]*models.ShelfNovel, error)
+	PlaceAllNovels() error
+	ListCounts() (map[string]int, error)
+	SetNovelList(novelID, list string) (*models.Novel, error)
 
 	GetAllSources() ([]*models.SourceSite, error)
 }
@@ -244,51 +243,63 @@ func (s *novelService) DeleteNovel(id string) error {
 	return s.repo.DeleteNovel(id)
 }
 
-// Shelf operations
+// Reading list operations
 
-// GetCaughtUpNovels returns the novels translated up to the newest chapter
-// on their source site, so the only thing left is to look for the next one.
-// Novels a check found a new chapter for come first, then the most recently
-// read.
-func (s *novelService) GetCaughtUpNovels() ([]*models.ShelfNovel, error) {
-	started, err := s.repo.GetStartedNovels()
+// ErrUnknownList is returned for a reading list name that is not one of
+// models.ReadingLists.
+var ErrUnknownList = errors.New("unknown reading list")
+
+// PlaceAllNovels places every novel the reader has not picked a list for.
+func (s *novelService) PlaceAllNovels() error {
+	return placeAllNovels(s.repo)
+}
+
+// ListCounts returns how many novels are on each reading list, keyed by list,
+// with every list present, and the whole library's count under "all".
+func (s *novelService) ListCounts() (map[string]int, error) {
+	byList, err := s.repo.CountNovelsByList()
+	if err != nil {
+		return nil, err
+	}
+	novelCount, _, err := s.repo.GetStats()
 	if err != nil {
 		return nil, err
 	}
 
-	caughtUp := []*models.ShelfNovel{}
-	for _, novel := range started {
-		if isCaughtUp(novel) {
-			caughtUp = append(caughtUp, novel)
-		}
+	counts := map[string]int{"all": novelCount}
+	for _, list := range models.ReadingLists {
+		counts[string(list)] = byList[list]
 	}
-
-	slices.SortFunc(caughtUp, func(a, b *models.ShelfNovel) int {
-		if c := cmp.Compare(b.NewChapterAt, a.NewChapterAt); c != 0 {
-			return c
-		}
-		return cmp.Compare(b.LastReadTimestamp, a.LastReadTimestamp)
-	})
-	return caughtUp, nil
+	return counts, nil
 }
 
-// isCaughtUp reports whether novel's last chapter has no next chapter, or one
-// that a check found after it came out. A next link the source does not take
-// for a chapter, such as 69shuba's link back to the book page, counts as
-// none. A completed novel read to its end is finished rather than caught up.
-func isCaughtUp(novel *models.ShelfNovel) bool {
-	if novel.NewChapterAt > 0 {
-		return true
-	}
-	if strings.EqualFold(novel.Status, "completed") {
-		return false
+// SetNovelList puts novelID on list as the reader's pick, or, for an empty
+// list, hands the novel back to automatic placement. It returns the novel as
+// it now stands.
+func (s *novelService) SetNovelList(novelID, list string) (*models.Novel, error) {
+	// A missing novel must fail here rather than leave a list row behind.
+	if _, err := s.repo.GetNovelByID(novelID); err != nil {
+		return nil, err
 	}
 
-	source := sources.GetSource(novel.Source)
-	if source == nil {
-		return false
+	if list == "" {
+		if err := s.repo.ClearListPick(novelID); err != nil {
+			return nil, err
+		}
+		if err := placeNovel(s.repo, novelID); err != nil {
+			return nil, err
+		}
+		return s.repo.GetNovelByID(novelID)
 	}
-	return novel.NextChapterURL == "" || source.GetChapterId(novel.NextChapterURL) == ""
+
+	picked, ok := models.ParseReadingList(list)
+	if !ok {
+		return nil, ErrUnknownList
+	}
+	if err := s.repo.PickList(novelID, picked, time.Now().Unix()); err != nil {
+		return nil, err
+	}
+	return s.repo.GetNovelByID(novelID)
 }
 
 // Chapter operations
@@ -493,7 +504,13 @@ func (s *novelService) DeleteChapter(novelID string, chapterID string) error {
 		return err
 	}
 
-	return s.repo.DeleteChapter(novelID, chapterID)
+	if err = s.repo.DeleteChapter(novelID, chapterID); err != nil {
+		return err
+	}
+
+	// Removing the last chapter can move the novel back a list.
+	updateList(s.repo, novelID)
+	return nil
 }
 
 func (s *novelService) UpdateLastReadChapter(novelID string, chapterNumber int) error {
