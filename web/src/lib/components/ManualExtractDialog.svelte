@@ -32,7 +32,8 @@
 	</ol>
 
 	{#if pending}
-		<p class="url" title={pending.url}>{pending.url}</p>
+		<!-- A link too, in case the browser blocked the tab from opening. -->
+		<a class="url" href={pending.url} target="_blank" rel="noopener noreferrer">{pending.url}</a>
 	{/if}
 
 	<div class="field">
@@ -85,6 +86,7 @@
 	}
 
 	.url {
+		display: block;
 		font-family: var(--font-mono);
 		font-size: var(--step--1);
 		color: var(--ink-2);
@@ -92,5 +94,9 @@
 		border-radius: var(--r-1);
 		padding: var(--sp-2) var(--sp-3);
 		overflow-wrap: anywhere;
+	}
+
+	.url:hover {
+		color: var(--accent);
 	}
 </style>

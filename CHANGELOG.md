@@ -27,6 +27,8 @@ Notable changes to Arcane Translator. Format follows
 
 ### Changed
 
+- The paste dialog links the page it asks for, in case the browser blocks the
+  new tab.
 - Every provider now uses the same chapter and novel-details prompts. The
   novel-details prompt follows the chapter prompt's naming rules: only
   character names stay in pinyin, and titles, places, sects and other terms are
