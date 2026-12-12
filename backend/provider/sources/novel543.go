@@ -21,8 +21,6 @@ var (
 	// The site writes og tags with name= rather than property=, so the shared
 	// findMetaOgImage helper does not see them.
 	novel543CoverPattern = regexp.MustCompile(`<meta\s+(?:name|property)="og:image"\s+content="([^"]+)"`)
-	// A split chapter's title ends in its page, as in "第1章 葉長安 (1/2)".
-	novel543PartMarker = regexp.MustCompile(`\s*[(（]\s*\d+\s*/\s*\d+\s*[)）]`)
 )
 
 type novel543 struct{}
@@ -166,7 +164,7 @@ func (n novel543) JoinChapterPages(pages []string) (string, error) {
 		}
 	}
 
-	novel543DropPartMarkers(doc)
+	dropPartMarkers(doc)
 
 	var out strings.Builder
 	if err := html.Render(&out, doc); err != nil {
@@ -184,13 +182,4 @@ func novel543Content(doc *html.Node) *html.Node {
 		classes := strings.Fields(htmlAttr(node, "class"))
 		return slices.Contains(classes, "content") && slices.Contains(classes, "py-5")
 	})
-}
-
-func novel543DropPartMarkers(node *html.Node) {
-	if node.Type == html.TextNode && node.Parent != nil && (node.Parent.Data == "title" || node.Parent.Data == "h1") {
-		node.Data = novel543PartMarker.ReplaceAllString(node.Data, "")
-	}
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		novel543DropPartMarkers(child)
-	}
 }

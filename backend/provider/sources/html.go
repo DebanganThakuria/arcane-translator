@@ -1,9 +1,28 @@
 package sources
 
-import "golang.org/x/net/html"
+import (
+	"regexp"
+
+	"golang.org/x/net/html"
+)
 
 // Helpers for reading and editing parsed pages, shared by the sources that
 // rework a chapter page before it is translated.
+
+// partMarker matches the page a split chapter's title ends in, as in
+// "第1章 葉長安 (1/2)" or "第1章 弹指四十年（1/3）".
+var partMarker = regexp.MustCompile(`\s*[(（]\s*\d+\s*/\s*\d+\s*[)）]`)
+
+// dropPartMarkers removes the page markers from the <title> and <h1> text
+// under node, for a chapter whose pages have been joined into one.
+func dropPartMarkers(node *html.Node) {
+	if node.Type == html.TextNode && node.Parent != nil && (node.Parent.Data == "title" || node.Parent.Data == "h1") {
+		node.Data = partMarker.ReplaceAllString(node.Data, "")
+	}
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		dropPartMarkers(child)
+	}
+}
 
 // collectParagraphs appends the <p> elements under node, in document order,
 // to paragraphs. It does not look inside a <p>.

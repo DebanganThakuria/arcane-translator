@@ -89,6 +89,8 @@ func GetSource(sourceType string) Source {
 		return NewCanghaishuge()
 	case "69shubatw":
 		return NewShubaTW()
+	case "xszj":
+		return NewXszj()
 	default:
 		return nil
 	}
