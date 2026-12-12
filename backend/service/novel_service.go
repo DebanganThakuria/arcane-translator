@@ -1,12 +1,15 @@
 package service
 
 import (
+	"cmp"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"backend/models"
+	"backend/provider/sources"
 	"backend/repo"
 	"backend/utils"
 )
@@ -28,6 +31,8 @@ type NovelService interface {
 	CreateChapter(chapter *models.Chapter) (*models.Chapter, error)
 	UpdateChapter(chapter *models.Chapter) error
 	DeleteChapter(novelID string, chapterID string) error
+
+	GetCaughtUpNovels() ([]*models.ShelfNovel, error)
 
 	GetAllSources() ([]*models.SourceSite, error)
 }
@@ -237,6 +242,53 @@ func (s *novelService) DeleteNovel(id string) error {
 	}
 
 	return s.repo.DeleteNovel(id)
+}
+
+// Shelf operations
+
+// GetCaughtUpNovels returns the novels translated up to the newest chapter
+// on their source site, so the only thing left is to look for the next one.
+// Novels a check found a new chapter for come first, then the most recently
+// read.
+func (s *novelService) GetCaughtUpNovels() ([]*models.ShelfNovel, error) {
+	started, err := s.repo.GetStartedNovels()
+	if err != nil {
+		return nil, err
+	}
+
+	caughtUp := []*models.ShelfNovel{}
+	for _, novel := range started {
+		if isCaughtUp(novel) {
+			caughtUp = append(caughtUp, novel)
+		}
+	}
+
+	slices.SortFunc(caughtUp, func(a, b *models.ShelfNovel) int {
+		if c := cmp.Compare(b.NewChapterAt, a.NewChapterAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.LastReadTimestamp, a.LastReadTimestamp)
+	})
+	return caughtUp, nil
+}
+
+// isCaughtUp reports whether novel's last chapter has no next chapter, or one
+// that a check found after it came out. A next link the source does not take
+// for a chapter, such as 69shuba's link back to the book page, counts as
+// none. A completed novel read to its end is finished rather than caught up.
+func isCaughtUp(novel *models.ShelfNovel) bool {
+	if novel.NewChapterAt > 0 {
+		return true
+	}
+	if strings.EqualFold(novel.Status, "completed") {
+		return false
+	}
+
+	source := sources.GetSource(novel.Source)
+	if source == nil {
+		return false
+	}
+	return novel.NextChapterURL == "" || source.GetChapterId(novel.NextChapterURL) == ""
 }
 
 // Chapter operations

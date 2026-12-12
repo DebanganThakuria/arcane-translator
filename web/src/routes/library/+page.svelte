@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { getNovels } from '$api/novels';
 	import NovelGrid from '$components/NovelGrid.svelte';
+	import CaughtUpShelf from '$components/CaughtUpShelf.svelte';
 	import GridSkeleton from '$components/GridSkeleton.svelte';
 	import EmptyState from '$components/EmptyState.svelte';
 	import Pagination from '$components/Pagination.svelte';
@@ -114,6 +115,11 @@
 			{pagination.refreshing ? 'Refreshing…' : 'Refresh'}
 		</button>
 	</header>
+
+	<!-- A filtered view is about what was searched for, so the shelf steps aside. -->
+	{#if activeFilters === 0}
+		<CaughtUpShelf />
+	{/if}
 
 	<div class="toolbar">
 		<div class="search">

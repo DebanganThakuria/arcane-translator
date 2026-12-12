@@ -122,6 +122,17 @@ func deleteNovel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// getCaughtUpNovels handles GET /shelves/caught_up
+func getCaughtUpNovels(w http.ResponseWriter, r *http.Request) {
+	novels, err := service.GetNovelService().GetCaughtUpNovels()
+	if err != nil {
+		respondError(w, "Failed to load caught-up novels", err)
+		return
+	}
+
+	writeJSON(w, novels, http.StatusOK)
+}
+
 // getNovelChapters handles GET /novels/{id}/chapters.
 //
 // Without paging parameters it returns the full array, which is what the older

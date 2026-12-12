@@ -2,6 +2,7 @@ package repo
 
 import (
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -288,5 +289,76 @@ func TestChaptersWithoutURLCoexist(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("chapter %d with an empty url was rejected: %v", i, err)
 		}
+	}
+}
+
+func TestNovelChecks(t *testing.T) {
+	r := newTestRepo(t)
+	for _, id := range []string{"started", "unstarted"} {
+		seedNovel(t, r, &models.Novel{
+			ID: id, Title: id, Source: "twkan", URL: "u-" + id, Summary: "s", LastUpdated: 1, DateAdded: 1,
+		})
+	}
+	for i, next := range []string{"https://twkan.com/txt/1/2", ""} {
+		if _, err := r.CreateChapter(&models.Chapter{
+			NovelID: "started", Number: i + 1, Title: "C", Content: "body", DateTranslated: 1,
+			URL: "https://twkan.com/txt/1/" + strconv.Itoa(i+1), NextChapterURL: next,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// started returns the only started novel, as the shelf sees it.
+	started := func() *models.ShelfNovel {
+		t.Helper()
+		novels, err := r.GetStartedNovels()
+		if err != nil {
+			t.Fatalf("GetStartedNovels: %v", err)
+		}
+		if len(novels) != 1 || novels[0].ID != "started" {
+			t.Fatalf("GetStartedNovels returned %d novels, want only the started one", len(novels))
+		}
+		return novels[0]
+	}
+
+	got := started()
+	if got.LastChapterNumber != 2 || got.LastChapterURL != "https://twkan.com/txt/1/2" || got.NextChapterURL != "" {
+		t.Errorf("last chapter = %d %q next %q, want chapter 2 with no next link",
+			got.LastChapterNumber, got.LastChapterURL, got.NextChapterURL)
+	}
+	if got.LastCheckedAt != 0 || got.NewChapterAt != 0 {
+		t.Errorf("an unchecked novel has check times %d, %d", got.LastCheckedAt, got.NewChapterAt)
+	}
+
+	steps := []struct {
+		name                string
+		do                  func() error
+		checked, newChapter int64
+	}{
+		{"a check that finds nothing", func() error { return r.RecordNovelCheck("started", 100, false) }, 100, 0},
+		{"a check that finds a chapter", func() error { return r.RecordNovelCheck("started", 200, true) }, 200, 200},
+		{"a later check keeps the find", func() error { return r.RecordNovelCheck("started", 300, false) }, 300, 200},
+		{"translating the chapter clears it", func() error { return r.ClearNewChapter("started") }, 300, 0},
+	}
+	for _, step := range steps {
+		if err := step.do(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got := started(); got.LastCheckedAt != step.checked || got.NewChapterAt != step.newChapter {
+			t.Errorf("after %s: checked %d, new chapter %d; want %d, %d",
+				step.name, got.LastCheckedAt, got.NewChapterAt, step.checked, step.newChapter)
+		}
+	}
+
+	if err := r.DeleteNovel("started"); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing lists a deleted novel, so look at the table itself.
+	var left int
+	if err := r.(*repo).db.QueryRow("SELECT COUNT(*) FROM novel_checks").Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("%d check rows left behind after deleting the novel", left)
 	}
 }

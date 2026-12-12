@@ -343,7 +343,16 @@ func (s *translationService) TranslateChapter(ctx context.Context, request *mode
 		NextChapterURL: nextChapterUrl,
 	}
 
-	return s.repo.CreateChapter(chapter)
+	created, err := s.repo.CreateChapter(chapter)
+	if err != nil {
+		return nil, err
+	}
+
+	// A chapter a check found waiting is now translated.
+	if err = s.repo.ClearNewChapter(novel.ID); err != nil {
+		log.Printf("Failed to clear the new chapter of novel %s: %v", novel.ID, err)
+	}
+	return created, nil
 }
 
 func (s *translationService) RefreshNovel(ctx context.Context, request *models.NovelRefreshRequest) (*models.Novel, error) {
@@ -459,6 +468,13 @@ func (s *translationService) RefreshNextChapterURL(request *models.NextChapterRe
 		if err = s.repo.UpdateChapter(lastChapter); err != nil {
 			return nil, err
 		}
+	}
+
+	// The last chapter had no next chapter coming in, so a chapter link now is
+	// a new chapter. The shelf shows it until that chapter is translated.
+	found := nextChapterURL != "" && source.GetChapterId(nextChapterURL) != ""
+	if err = s.repo.RecordNovelCheck(novel.ID, time.Now().Unix(), found); err != nil {
+		log.Printf("Failed to record the check of novel %s: %v", novel.ID, err)
 	}
 	return lastChapter, nil
 }

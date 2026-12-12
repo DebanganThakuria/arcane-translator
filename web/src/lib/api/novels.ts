@@ -7,6 +7,7 @@ import type {
 	NovelQuery,
 	NovelStats,
 	PaginatedNovels,
+	ShelfNovel,
 	SourceSite
 } from '$lib/types';
 
@@ -52,6 +53,14 @@ export function getNovelsByFilter(
 
 export function getRecentlyRead(count = 6): Promise<PaginatedNovels> {
 	return getNovelsByFilter('recently_read', String(count));
+}
+
+/**
+ * Novels translated up to the newest chapter on their site: a found new
+ * chapter first, then the most recently read.
+ */
+export function getCaughtUp(): Promise<ShelfNovel[]> {
+	return request<ShelfNovel[]>('/shelves/caught_up');
 }
 
 export function getNovel(id: string): Promise<Novel> {

@@ -51,13 +51,36 @@ type SourceSite struct {
 	Mirrors []string `json:"mirrors,omitempty"`
 }
 
-// ScanNovel scans a novel from a SQL row
-func ScanNovel(row *sql.Row) (*Novel, error) {
+// ShelfNovel is a started novel with where its reading stands: its last
+// translated chapter, and when the app last looked for the chapter after it.
+type ShelfNovel struct {
+	Novel
+	LastChapterNumber int    `json:"last_chapter_number"`
+	LastChapterURL    string `json:"last_chapter_url"`
+	// NextChapterURL is the last chapter's next link as stored. It may be a
+	// placeholder such as a link back to the book page, which only the
+	// novel's source can tell apart from a chapter.
+	NextChapterURL string `json:"-"`
+	// LastCheckedAt is when the app last read the last chapter's page for a
+	// newer chapter, or 0 if it never has.
+	LastCheckedAt int64 `json:"last_checked_at,omitempty"`
+	// NewChapterAt is when a check found a newer chapter. It goes back to 0
+	// once that chapter is translated.
+	NewChapterAt int64 `json:"new_chapter_at,omitempty"`
+}
+
+// rowScanner is the Scan method *sql.Row and *sql.Rows share.
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+// scanNovel reads the novels table's columns, in table order, followed by
+// the columns in extra.
+func scanNovel(row rowScanner, extra ...any) (*Novel, error) {
 	var novel Novel
 	var genresJSON string
-	var lastUpdatedUnix, dateAddedUnix int64
 
-	err := row.Scan(
+	dest := append([]any{
 		&novel.ID,
 		&novel.Title,
 		&novel.OriginalTitle,
@@ -71,25 +94,26 @@ func ScanNovel(row *sql.Row) (*Novel, error) {
 		&novel.ChaptersCount,
 		&novel.LastReadChapterNumber,
 		&novel.LastReadTimestamp,
-		&lastUpdatedUnix,
-		&dateAddedUnix,
-	)
-	if err != nil {
+		&novel.LastUpdated,
+		&novel.DateAdded,
+	}, extra...)
+	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 
-	// Parse genres from JSON string
+	// Genres are stored as a JSON array; one that does not parse reads as none.
 	if genresJSON != "" {
 		if err := json.Unmarshal([]byte(genresJSON), &novel.Genres); err != nil {
-			// If there's an error, set an empty genres slice
 			novel.Genres = []string{}
 		}
 	}
 
-	novel.LastUpdated = lastUpdatedUnix
-	novel.DateAdded = dateAddedUnix
-
 	return &novel, nil
+}
+
+// ScanNovel scans a novel from a SQL row
+func ScanNovel(row *sql.Row) (*Novel, error) {
+	return scanNovel(row)
 }
 
 // ScanNovels scans multiple novels from SQL rows
@@ -97,46 +121,38 @@ func ScanNovels(rows *sql.Rows) ([]*Novel, error) {
 	var novels []*Novel
 
 	for rows.Next() {
-		var novel Novel
-		var genresJSON string
-		var lastUpdatedUnix, dateAddedUnix int64
+		novel, err := scanNovel(rows)
+		if err != nil {
+			return nil, err
+		}
+		novels = append(novels, novel)
+	}
 
-		err := rows.Scan(
-			&novel.ID,
-			&novel.Title,
-			&novel.OriginalTitle,
-			&novel.Cover,
-			&novel.Source,
-			&novel.URL,
-			&novel.Summary,
-			&novel.Author,
-			&novel.Status,
-			&genresJSON,
-			&novel.ChaptersCount,
-			&novel.LastReadChapterNumber,
-			&novel.LastReadTimestamp,
-			&lastUpdatedUnix,
-			&dateAddedUnix,
+	return novels, rows.Err()
+}
+
+// ScanShelfNovels scans rows of the novels table's columns followed by the
+// last chapter's number, URL and next link, and the check times.
+func ScanShelfNovels(rows *sql.Rows) ([]*ShelfNovel, error) {
+	var novels []*ShelfNovel
+
+	for rows.Next() {
+		var shelf ShelfNovel
+		novel, err := scanNovel(rows,
+			&shelf.LastChapterNumber,
+			&shelf.LastChapterURL,
+			&shelf.NextChapterURL,
+			&shelf.LastCheckedAt,
+			&shelf.NewChapterAt,
 		)
 		if err != nil {
 			return nil, err
 		}
-
-		// Parse genres from JSON string
-		if genresJSON != "" {
-			if err := json.Unmarshal([]byte(genresJSON), &novel.Genres); err != nil {
-				// If there's an error, set empty genres slice
-				novel.Genres = []string{}
-			}
-		}
-
-		novel.LastUpdated = lastUpdatedUnix
-		novel.DateAdded = dateAddedUnix
-
-		novels = append(novels, &novel)
+		shelf.Novel = *novel
+		novels = append(novels, &shelf)
 	}
 
-	return novels, nil
+	return novels, rows.Err()
 }
 
 // ScanChapter scans a chapter from a SQL row

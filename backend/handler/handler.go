@@ -27,6 +27,9 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /novels/{id}/chapters/num/{chapterNumber}", getNovelChapterByNumber)
 	mux.HandleFunc("DELETE /novels/{id}/chapters/{chapterId}", deleteChapter)
 
+	// Shelves
+	mux.HandleFunc("GET /shelves/caught_up", getCaughtUpNovels)
+
 	// Translation APIs
 	mux.HandleFunc("POST /novels/translate", extractNovelDetails)
 	mux.HandleFunc("POST /novels/translate/chapter", translateNovelChapter)

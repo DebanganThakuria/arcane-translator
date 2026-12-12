@@ -24,6 +24,11 @@ Notable changes to Arcane Translator. Format follows
 - The add page picks the source from the pasted link's site, mobile and
   mirror addresses included (`mirrors` in `/sources`, such as ixdzs8.com for
   ixdzs). A source chosen by hand stays until the link moves to another site.
+- A Caught up shelf at the top of the Library: ongoing novels translated up to
+  the newest chapter on their site, each with when "Check for updates" last
+  looked for a newer one. A novel whose check found a new chapter shows a "New
+  chapter" badge until that chapter is translated. Check times live in a new
+  `novel_checks` table, created on start.
 
 ### Changed
 

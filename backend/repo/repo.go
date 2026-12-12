@@ -44,6 +44,11 @@ type Repo interface {
 	CreateChapter(chapter *models.Chapter) (*models.Chapter, error)
 	UpdateChapter(chapter *models.Chapter) error
 	DeleteChapter(novelID string, chapterID string) error
+
+	// Shelf methods
+	GetStartedNovels() ([]*models.ShelfNovel, error)
+	RecordNovelCheck(novelID string, checkedAt int64, newChapter bool) error
+	ClearNewChapter(novelID string) error
 }
 
 type repo struct {
@@ -330,6 +335,10 @@ func (r *repo) DeleteNovel(id string) error {
 		return err
 	}
 
+	if _, err = r.db.Exec("DELETE FROM novel_checks WHERE novel_id = ?", id); err != nil {
+		return err
+	}
+
 	// Then delete the novel
 	result, err := r.db.Exec("DELETE FROM novels WHERE id = ?", id)
 	if err != nil {
@@ -583,4 +592,62 @@ func (r *repo) DeleteChapter(novelID string, chapterID string) error {
 	}
 
 	return nil
+}
+
+// Shelf operations
+
+// GetStartedNovels returns every novel with at least one translated chapter,
+// with its last chapter and its check times.
+func (r *repo) GetStartedNovels() ([]*models.ShelfNovel, error) {
+	query := `
+		SELECT n.*,
+			c.number,
+			COALESCE(c.url, ''),
+			COALESCE(c.next_chapter_url, ''),
+			COALESCE(k.last_checked_at, 0),
+			COALESCE(k.new_chapter_at, 0)
+		FROM novels n
+		JOIN chapters c ON c.novel_id = n.id
+			AND c.number = (SELECT MAX(number) FROM chapters WHERE novel_id = n.id)
+		LEFT JOIN novel_checks k ON k.novel_id = n.id
+	`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	return models.ScanShelfNovels(rows)
+}
+
+// RecordNovelCheck notes that the app read novelID's last chapter page for a
+// newer chapter at checkedAt, and whether it found one. A check that finds
+// none leaves an earlier find in place.
+func (r *repo) RecordNovelCheck(novelID string, checkedAt int64, newChapter bool) error {
+	var newChapterAt int64
+	if newChapter {
+		newChapterAt = checkedAt
+	}
+
+	query := `
+		INSERT INTO novel_checks (novel_id, last_checked_at, new_chapter_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(novel_id) DO UPDATE SET
+			last_checked_at = excluded.last_checked_at,
+			new_chapter_at = CASE
+				WHEN excluded.new_chapter_at > 0 THEN excluded.new_chapter_at
+				ELSE novel_checks.new_chapter_at
+			END
+	`
+
+	_, err := r.db.Exec(query, novelID, checkedAt, newChapterAt)
+	return err
+}
+
+// ClearNewChapter forgets a check's find once the chapter it found is
+// translated.
+func (r *repo) ClearNewChapter(novelID string) error {
+	_, err := r.db.Exec("UPDATE novel_checks SET new_chapter_at = 0 WHERE novel_id = ?", novelID)
+	return err
 }

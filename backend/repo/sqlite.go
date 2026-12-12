@@ -112,6 +112,17 @@ func initSchema(db *sql.DB) error {
 			FOREIGN KEY (novel_id) REFERENCES novels(id)
 		)`,
 
+		// When the app last read a novel's last chapter page for a newer
+		// chapter, and when such a check found one (0 once it is translated).
+		// A table of its own, so libraries created before it need no change
+		// to the novels table.
+		`CREATE TABLE IF NOT EXISTS novel_checks (
+			novel_id TEXT PRIMARY KEY,
+			last_checked_at INTEGER NOT NULL DEFAULT 0,
+			new_chapter_at INTEGER NOT NULL DEFAULT 0,
+			FOREIGN KEY (novel_id) REFERENCES novels(id)
+		)`,
+
 		// Chapter lookups are always scoped to a novel.
 		`CREATE INDEX IF NOT EXISTS idx_chapters_novel_id ON chapters(novel_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_chapters_novel_number ON chapters(novel_id, number)`,

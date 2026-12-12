@@ -29,12 +29,20 @@ func TestPageHTMLRefusesToScrapeManualSources(t *testing.T) {
 	}
 }
 
-// chapterRepo serves one novel and its last chapter, and records the update.
+// chapterRepo serves one novel and its last chapter, and records the update
+// and the check.
 type chapterRepo struct {
 	repo.Repo
 	novel   *models.Novel
 	last    *models.Chapter
 	updated *models.Chapter
+	checked bool
+	found   bool
+}
+
+func (r *chapterRepo) RecordNovelCheck(_ string, _ int64, newChapter bool) error {
+	r.checked, r.found = true, newChapter
+	return nil
 }
 
 func (r *chapterRepo) GetNovelByID(string) (*models.Novel, error) { return r.novel, nil }
@@ -60,6 +68,9 @@ func TestRefreshNextChapterURL(t *testing.T) {
 		page        *string
 		wantNext    string
 		wantUpdated bool
+		// wantChecked says the page was read; wantFound, that a new chapter
+		// was recorded for the shelf.
+		wantChecked, wantFound bool
 	}{
 		"a new chapter is out": {
 			source:      "69shubatw",
@@ -67,11 +78,14 @@ func TestRefreshNextChapterURL(t *testing.T) {
 			page:        pasted(`<a href="/read/88917/491715">下一章</a>`),
 			wantNext:    "https://69shuba.tw/read/88917/491715",
 			wantUpdated: true,
+			wantChecked: true,
+			wantFound:   true,
 		},
 		"no new chapter yet": {
-			source: "69shubatw",
-			last:   "https://69shuba.tw/read/88917/491713",
-			page:   pasted(`<a href="/book/88917/">下一章</a>`),
+			source:      "69shubatw",
+			last:        "https://69shuba.tw/read/88917/491713",
+			page:        pasted(`<a href="/book/88917/">下一章</a>`),
+			wantChecked: true,
 		},
 		// ixdzs refuses server fetches, so reaching for the page would fail.
 		"a chapter that already links onward is not fetched": {
@@ -87,6 +101,8 @@ func TestRefreshNextChapterURL(t *testing.T) {
 			page:        pasted(`<a href="https://twkan.com/txt/60148/59012345">下一章</a>`),
 			wantNext:    "https://twkan.com/txt/60148/59012345",
 			wantUpdated: true,
+			wantChecked: true,
+			wantFound:   true,
 		},
 		"a placeholder link is cleared while no new chapter is out": {
 			source:      "twkan",
@@ -94,6 +110,7 @@ func TestRefreshNextChapterURL(t *testing.T) {
 			linked:      "https://twkan.com/txt/60148/end.html",
 			page:        pasted(`<a href="https://twkan.com/txt/60148/end.html">下一章</a>`),
 			wantUpdated: true,
+			wantChecked: true,
 		},
 	}
 	for name, tt := range tests {
@@ -112,6 +129,9 @@ func TestRefreshNextChapterURL(t *testing.T) {
 			}
 			if updated := r.updated != nil; updated != tt.wantUpdated {
 				t.Errorf("chapter saved = %v, want %v", updated, tt.wantUpdated)
+			}
+			if r.checked != tt.wantChecked || r.found != tt.wantFound {
+				t.Errorf("check recorded = %v, new chapter = %v; want %v, %v", r.checked, r.found, tt.wantChecked, tt.wantFound)
 			}
 		})
 	}

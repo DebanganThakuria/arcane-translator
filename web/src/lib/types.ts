@@ -23,6 +23,16 @@ export interface Novel {
 	date_added: UnixSeconds;
 }
 
+/** A started novel with where its reading stands, as the shelves list it. */
+export interface ShelfNovel extends Novel {
+	last_chapter_number: number;
+	last_chapter_url: string;
+	/** When the app last looked for a chapter after the last one; absent if never. */
+	last_checked_at?: UnixSeconds;
+	/** When a check found a new chapter; absent once it is translated. */
+	new_chapter_at?: UnixSeconds;
+}
+
 export interface PaginatedNovels {
 	novels: Novel[];
 	total_count: number;
