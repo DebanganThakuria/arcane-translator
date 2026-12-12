@@ -1,0 +1,4 @@
+web/src/lib/components/Cover.svelte
+  0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T11:16:27.146Z 19-23,25-29
+---
+{"schema_version": "authorship/3.0.0", "base_commit_sha": "HEAD~1", "prompts": {"0c4f0088-71c2-4987-b4bc-d4e09038bf48:2026-12-12T11:16:27.146Z": {"agent_id": {"tool": "claude_code", "model": ""}, "human_author": "debangan.thakuria@razorpay.com", "accepted_lines": 10, "overriden_lines": 0}}}
